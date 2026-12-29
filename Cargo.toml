@@ -3,4 +3,10 @@ name = "c8"
 version = "0.1.0"
 edition = "2024"
 
+[features]
+default = ["audio"]
+audio = ["dep:rodio"]
+
 [dependencies]
+rand = "0.10.5"
+rodio = {version = "0.23.0", optional = true}

@@ -1,0 +1,254 @@
+use crate::display::Display;
+use rand::prelude::{RngExt, SmallRng};
+
+pub struct Chip {
+    display: Display,
+    rng: SmallRng,
+    memory: [u8; 4096],
+    registers: [u8; 16],
+    keys: [bool; 16],
+    stack: Vec<u16>,
+    i: u16,
+    pc: u16,
+    delay_timer: u8,
+    sound_timer: u8,
+    flag: u8,
+}
+
+impl Chip {
+    pub fn new() -> Self {
+        Chip {
+            display: Display::default(),
+            rng: rand::make_rng(),
+            memory: [0; 4096],
+            registers: [0; 16],
+            keys: [false; 16],
+            stack: Vec::new(),
+            i: 0,
+            pc: 0x200,
+            delay_timer: 0,
+            sound_timer: 0,
+            flag: 0,
+        }
+    }
+
+    pub fn step(&mut self) {
+        let (hi, lo) = (self.memory[self.pc as usize], self.memory[self.pc as usize + 1]);
+        self.pc += 2;
+
+        let (a, b, c, d) = ((hi & 0xF0) >> 4, hi & 0xF, (lo & 0xF0) >> 4, lo & 0xF);
+        match (a, b, c, d) {
+            (0, 0, 0xE, 0) => self.display.clear(),
+
+            (0, 0, 0xE, 0xE) => {
+                // Subroutine return
+                self.pc = self.stack.pop().unwrap();
+            },
+
+            (0, _, _, _) => { /* Ignore */},
+
+            (1, _, _, _) => {
+                // Jump to address
+                self.pc = join3(b, c, d);
+            },
+
+            (2, _, _, _) => {
+                // Call subroutine
+                self.stack.push(self.pc);
+                self.pc = join3(b, c, d);
+            },
+
+            (3, _, _, _) => {
+                // 3bkk - Skip next instruction if Vb = kk
+                if self.registers[b as usize] == lo {
+                    self.pc += 2;
+                }
+            },
+
+            (4, _, _, _) => {
+                // 4bkk - Skip next instruction if Vb != kk
+                if self.registers[b as usize] != lo {
+                    self.pc += 2;
+                }
+            },
+
+            (5, _, _, 0) => {
+                // 5bc0 - Skip next instruction if Vb = Vc
+                if self.registers[b as usize] == self.registers[c as usize] {
+                    self.pc += 2;
+                }
+            },
+
+            (6, _, _, _) => {
+                // 6bkk - Set Vb <- kk
+                self.registers[b as usize] = lo;
+            },
+
+            (7, _, _, _) => {
+                // 7bkk - Set Vb <- Vb + kk
+                self.registers[b as usize] += lo;
+            },
+
+            (8, _, _, 0) => {
+                // 8bc0 - Set Vb <- Vc
+                self.registers[b as usize] = self.registers[c as usize];
+            },
+
+            (8, _, _, 1) => {
+                // 8bc1 - Set Vb <- Vb OR Vc
+                self.registers[b as usize] |= self.registers[c as usize];
+            },
+
+            (8, _, _, 2) => {
+                // 8bc2 - Set Vb <- Vb AND Vc
+                self.registers[b as usize] &= self.registers[c as usize];
+            },
+
+            (8, _, _, 3) => {
+                // 8bc3 - Set Vb <- Vb XOR Vc
+                self.registers[b as usize] ^= self.registers[c as usize];
+            },
+
+            (8, _, _, 4) => {
+                // 8bc4 - Set Vb <- Vb + Vc, flag <- carry
+                let (res, carry) = self.registers[b as usize].carrying_add(self.registers[c as usize], false);
+                self.registers[b as usize] = res;
+                self.flag = carry as u8;
+            },
+
+            (8, _, _, 5) => {
+                // 8bc5 - Set Vb <- Vb - Vc, flag = NOT borrow
+                let (res, borrow) = self.registers[b as usize].borrowing_sub(self.registers[c as usize], false);
+                self.registers[b as usize] = res;
+                self.flag = !borrow as u8;
+            },
+
+            (8, _, _, 6) => {
+                // 8bc6 - flag <- Vb[0], Vb <- Vb / 2
+                self.flag = self.registers[b as usize] & 1;
+                self.registers[b as usize] /= 2;
+            },
+
+            (8, _, _, 7) => {
+                // 8bc7 - Set Vb <- Vc - Vb, flag = NOT borrow
+                let (res, borrow) = self.registers[c as usize].borrowing_sub(self.registers[b as usize], false);
+                self.registers[b as usize] = res;
+                self.flag = !borrow as u8;
+            },
+
+            (8, _, _, 0xE) => {
+                // 8bcE - flag <- Vb[7], Vb <- Vb * 2
+                self.flag = (self.registers[b as usize] & 0x80) >> 7;
+                self.registers[b as usize] *= 2;
+            },
+
+            (9, _, _, 0) => {
+                // 9bc0 - Skip next instruction if Vb != Vc
+                if self.registers[b as usize] != self.registers[c as usize] {
+                    self.pc += 2;
+                }
+            },
+
+            (0xA, _, _, _) => {
+                // Annn - I <- nnn
+                self.i = join3(b, c, d);
+            },
+
+            (0xB, _, _, _) => {
+                // Bnnn - Jump to V0 + nnn
+                self.pc = self.registers[0] as u16 + join3(b, c, d);
+            },
+
+            (0xC, _, _, _) => {
+                // Cbkk - Set Vb <- random byte AND kk
+                self.registers[b as usize] = lo & self.rng.random::<u8>();
+            },
+
+            (0xE, _, 9, 0xE) => {
+                // Eb9E - Skip next instruction if key with the value of Vb is pressed
+                let key = self.registers[b as usize];
+                assert!(key < 16);
+                if self.keys[key as usize] {
+                    self.pc += 2;
+                }
+            },
+
+            (0xE, _, 0xA, 1) => {
+                // EbA1 - Skip next instruction if key with the value of Vb is not pressed
+                let key = self.registers[b as usize];
+                assert!(key < 16);
+                if !self.keys[key as usize] {
+                    self.pc += 2;
+                }
+            },
+
+            (0xF, _, 0, 7) => {
+                // Fb07 - Set Vb <- delay timer value
+                self.registers[b as usize] = self.delay_timer;
+            },
+
+            (0xF, _, 0, 0xA) => {
+                // Fb0A - Wait for a key press, store the value of the key in Vb
+                let pressed = self.keys.iter().position(|key| *key);
+                if let Some(ix) = pressed {
+                    self.registers[b as usize] = ix as u8;
+                } else {
+                    self.pc -= 2; // TODO: handle this better than with a spinlock
+                }
+            },
+
+            (0xF, _, 1, 5) => {
+                // Fb15 - Set delay timer <- Vb
+                self.delay_timer = self.registers[b as usize];
+            },
+
+            (0xF, _, 1, 8) => {
+                // Fb18 - Set sound timer <- Vb
+                self.sound_timer = self.registers[b as usize];
+            },
+
+            (0xF, _, 1, 0xE) => {
+                // Fb1E - Set I = I + Vb.
+                self.i += self.registers[b as usize] as u16;
+            },
+
+            (0xF, _, 3, 3) => {
+                // Fb33 - Store BCD representation of Vb in memory locations I, I+1, and I+2.
+                let val = self.registers[b as usize];
+                self.memory[self.i as usize] = val / 100;
+                self.memory[self.i as usize + 1] = (val / 10) % 10;
+                self.memory[self.i as usize + 2] = val % 10;
+            }
+
+            (0xF, _, 5, 5) => {
+                // Fb55 - Store registers V0 through Vb in memory starting at location I.
+                for k in 0..=b {
+                    self.memory[self.i as usize + k as usize] = self.registers[k as usize];
+                }
+            },
+
+            (0xF, _, 6, 5) => {
+                // Fb65 - Read registers V0 through Vb from memory starting at location I
+                for k in 0..=b {
+                    self.registers[k as usize] = self.memory[self.i as usize + k as usize];
+                }
+            }
+
+            _ => unreachable!(),
+        };
+    }
+
+    pub fn decrease_timers(&mut self) {
+        self.delay_timer = self.delay_timer.saturating_sub(1);
+        self.sound_timer = self.sound_timer.saturating_sub(1);
+    }
+
+    pub fn sound_timer(&self) -> u8 {
+        self.sound_timer
+    }
+}
+
+const fn join3(a: u8, b: u8, c: u8) -> u16 {
+    // Join three 4-bit numbers into a 12-bit one
+    ((a as u16) << 8) | ((b as u16) << 4) | c as u16
+}
