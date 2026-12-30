@@ -247,16 +247,16 @@ impl Chip {
 
             (0xF, _, 5, 5) => {
                 // Fb55 - Store registers V0 through Vb in memory starting at location I.
-                for k in 0..=b {
-                    self.memory[self.i as usize + k as usize] = self.registers[k as usize];
-                }
+                let (i, k) = (self.i as usize, b as usize);
+                self.memory[i..=i+k].copy_from_slice(&self.registers[..=k]);
+                self.i += b as u16 + 1;
             },
 
             (0xF, _, 6, 5) => {
                 // Fb65 - Read registers V0 through Vb from memory starting at location I
-                for k in 0..=b {
-                    self.registers[k as usize] = self.memory[self.i as usize + k as usize];
-                }
+                let (i, k) = (self.i as usize, b as usize);
+                self.registers[..=k].copy_from_slice(&self.memory[i..=i+k]);
+                self.i += b as u16 + 1;
             }
 
             _ => unreachable!("Unknown opcode"),
