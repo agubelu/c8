@@ -15,6 +15,8 @@ pub struct Chip {
     stack_ptr: u8,
     delay_timer: u8,
     sound_timer: u8,
+    // WSxxKKKK where W: waiting for key release (F_0A op), S: set (to allow for key 0), KKKK: key code
+    last_key_release: u8,
 }
 
 impl Chip {
@@ -24,6 +26,7 @@ impl Chip {
             rng: rand::make_rng(),
             registers: [0; 16],
             keys: [false; 16],
+            last_key_release: 0,
             stack: [0; 16],
             stack_ptr: 0,
             i: 0,
@@ -209,12 +212,15 @@ impl Chip {
 
             (0xF, _, 0, 0xA) => {
                 // Fb0A - Wait for a key press, store the value of the key in Vb
-                let pressed = self.keys.iter().position(|key| *key);
-                if let Some(ix) = pressed {
-                    self.registers[b as usize] = ix as u8;
-                } else {
+                let (waiting_flag, set_flag) = (self.last_key_release & 0x80, self.last_key_release & 0x40);
+                if waiting_flag == 0 || set_flag == 0 {
+                    // First time we hit the wait or no new key release yet, set the waiting flag and rewind pc
+                    self.last_key_release = 0x80;
                     self.pc -= 2;
-                    return false;
+                } else {
+                    // We got a new key release, unset the waiting flag and write the key to Vb
+                    self.last_key_release &= 0x7F;
+                    self.registers[b as usize] = self.last_key_release & 0x0F;
                 }
             },
 
@@ -267,6 +273,9 @@ impl Chip {
     }
 
     pub fn set_keys(&mut self, keys: [bool; 16]) {
+        if let Some(released) = self.keys.iter().zip(keys).position(|(prev, after)| *prev && !after) {
+            self.last_key_release = (self.last_key_release & 0x80) | 0x40 | released as u8;
+        }
         self.keys = keys;
     }
 
