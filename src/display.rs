@@ -60,7 +60,7 @@ impl Display {
 
     pub fn draw_sprite(&mut self, mut x: u16, mut y: u16, sprite: &[u8]) -> bool {
         // Draws the provided sprite at the specified location, returns if any pixels were removed.
-        // The sprite only clips around if it's drawn entirely outside the screen,
+        // The sprite only wraps around if it's drawn entirely outside the screen,
         // having only part of it outside bounds simply clips it.
 
         x %= CHIP8_WIDTH;
