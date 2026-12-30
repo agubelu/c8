@@ -103,18 +103,21 @@ impl Chip {
             },
 
             (8, _, _, 1) => {
-                // 8bc1 - Set Vb <- Vb OR Vc
+                // 8bc1 - Set Vb <- Vb OR Vc, reset flag
                 self.registers[b as usize] |= self.registers[c as usize];
+                self.registers[FLAG_REG] = 0;
             },
 
             (8, _, _, 2) => {
-                // 8bc2 - Set Vb <- Vb AND Vc
+                // 8bc2 - Set Vb <- Vb AND Vc, reset flag
                 self.registers[b as usize] &= self.registers[c as usize];
+                self.registers[FLAG_REG] = 0;
             },
 
             (8, _, _, 3) => {
-                // 8bc3 - Set Vb <- Vb XOR Vc
+                // 8bc3 - Set Vb <- Vb XOR Vc, reset flag
                 self.registers[b as usize] ^= self.registers[c as usize];
+                self.registers[FLAG_REG] = 0;
             },
 
             (8, _, _, 4) => {
