@@ -9,7 +9,8 @@ pub struct Beeper {
 
 impl Beeper {
     pub fn new(freq: f32) -> Self {
-        let device = DeviceSinkBuilder::open_default_sink().unwrap();
+        let mut device = DeviceSinkBuilder::open_default_sink().unwrap();
+        device.log_on_drop(false);
         let player = Player::connect_new(device.mixer());
         Self { _device: device, beeping: false, player, freq }
     }

@@ -1,13 +1,14 @@
 use crate::display::Display;
+
 use rand::prelude::{RngExt, SmallRng};
 
 pub struct Chip {
-    display: Display,
     rng: SmallRng,
     memory: [u8; 4096],
     registers: [u8; 16],
     keys: [bool; 16],
-    stack: Vec<u16>,
+    stack: [u16; 16],
+    stack_ptr: u8,
     i: u16,
     pc: u16,
     delay_timer: u8,
@@ -18,12 +19,12 @@ pub struct Chip {
 impl Chip {
     pub fn new() -> Self {
         Chip {
-            display: Display::default(),
             rng: rand::make_rng(),
             memory: [0; 4096],
             registers: [0; 16],
             keys: [false; 16],
-            stack: Vec::new(),
+            stack: [0; 16],
+            stack_ptr: 0,
             i: 0,
             pc: 0x200,
             delay_timer: 0,
@@ -32,17 +33,22 @@ impl Chip {
         }
     }
 
-    pub fn step(&mut self) {
+    /**
+     * Executes a single instruction. Returns whether the chip can continue without waiting for key input.
+     */
+    pub fn step(&mut self, display: &mut Display) -> bool {
         let (hi, lo) = (self.memory[self.pc as usize], self.memory[self.pc as usize + 1]);
         self.pc += 2;
 
         let (a, b, c, d) = ((hi & 0xF0) >> 4, hi & 0xF, (lo & 0xF0) >> 4, lo & 0xF);
         match (a, b, c, d) {
-            (0, 0, 0xE, 0) => self.display.clear(),
+            (0, 0, 0xE, 0) => display.clear(),
 
             (0, 0, 0xE, 0xE) => {
                 // Subroutine return
-                self.pc = self.stack.pop().unwrap();
+                assert!(self.stack_ptr > 0, "Invalid routine return.");
+                self.stack_ptr -= 1;
+                self.pc = self.stack[self.stack_ptr as usize];
             },
 
             (0, _, _, _) => { /* Ignore */},
@@ -54,7 +60,9 @@ impl Chip {
 
             (2, _, _, _) => {
                 // Call subroutine
-                self.stack.push(self.pc);
+                assert!(self.stack_ptr < 16, "Stack size exceeded.");
+                self.stack[self.stack_ptr as usize] = self.pc;
+                self.stack_ptr += 1;
                 self.pc = join3(b, c, d);
             },
 
@@ -193,7 +201,8 @@ impl Chip {
                 if let Some(ix) = pressed {
                     self.registers[b as usize] = ix as u8;
                 } else {
-                    self.pc -= 2; // TODO: handle this better than with a spinlock
+                    self.pc -= 2;
+                    return false;
                 }
             },
 
@@ -236,6 +245,12 @@ impl Chip {
 
             _ => unreachable!(),
         };
+
+        true
+    }
+
+    pub fn set_keys(&mut self, keys: [bool; 16]) {
+        self.keys = keys;
     }
 
     pub fn decrease_timers(&mut self) {
