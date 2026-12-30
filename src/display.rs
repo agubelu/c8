@@ -58,11 +58,19 @@ impl Display {
         self.state = [false; N_PIXELS];
     }
 
-    pub fn draw_sprite(&mut self, x: u16, y: u16, sprite: &[u8]) -> bool {
+    pub fn draw_sprite(&mut self, mut x: u16, mut y: u16, sprite: &[u8]) -> bool {
         // Draws the provided sprite at the specified location, returns if any pixels were removed.
+        // The sprite only clips around if it's drawn entirely outside the screen,
+        // having only part of it outside bounds simply clips it.
+
+        x %= CHIP8_WIDTH;
+        y %= CHIP8_HEIGHT;
+
         let mut removed = false;
         for (i, &line) in sprite.iter().enumerate() {
-            removed |= self.draw_sprite_line(x, y + i as u16, line);
+            if (y + i as u16) < CHIP8_HEIGHT {
+                removed |= self.draw_sprite_line(x, y + i as u16, line);
+            }
         }
         removed
     }
@@ -74,16 +82,16 @@ impl Display {
     ////////////////////////////////////////////////////////////////////////////////////////////////
 
     fn draw_sprite_line(&mut self, x: u16, y: u16, line: u8) -> bool {
-        let wrapped_y = y % CHIP8_HEIGHT;
         let mut removed = false;
 
         for i in 0..8 {
-            let mask = 1 << (7 - i);
-            let bit = (line & mask) != 0;
-            let wrapped_x = (x + i) % CHIP8_WIDTH;
-            let ix = (wrapped_x + wrapped_y * CHIP8_WIDTH) as usize;
-            removed |= self.state[ix] && bit;
-            self.state[ix] ^= bit;
+            if (x + i) < CHIP8_WIDTH {
+                let mask = 1 << (7 - i);
+                let bit = (line & mask) != 0;
+                let ix = (x + i + y * CHIP8_WIDTH) as usize;
+                removed |= self.state[ix] && bit;
+                self.state[ix] ^= bit;
+            }
         }
         removed
     }
