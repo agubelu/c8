@@ -34,7 +34,7 @@ impl Chip {
     }
 
     /**
-     * Executes a single instruction. Returns whether the chip can continue without waiting for key input.
+     * Executes a single instruction. Returns whether the chip can continue without waiting.
      */
     pub fn step(&mut self, display: &mut Display) -> bool {
         let (hi, lo) = (self.memory[self.pc as usize], self.memory[self.pc as usize + 1]);
@@ -181,6 +181,7 @@ impl Chip {
                 let y = self.registers[c as usize] as u16;
                 let sprite = &self.memory[self.i as usize .. self.i as usize + d as usize];
                 self.registers[FLAG_REG] = display.draw_sprite(x, y, sprite) as u8;
+                return false;
             },
 
             (0xE, _, 9, 0xE) => {
