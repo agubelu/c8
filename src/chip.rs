@@ -17,10 +17,10 @@ pub struct Chip {
 }
 
 impl Chip {
-    pub fn new() -> Self {
+    pub fn new(program: &[u8]) -> Self {
         Chip {
+            memory: initialize_memory(program),
             rng: rand::make_rng(),
-            memory: [0; 4096],
             registers: [0; 16],
             keys: [false; 16],
             stack: [0; 16],
@@ -172,6 +172,14 @@ impl Chip {
                 self.registers[b as usize] = lo & self.rng.random::<u8>();
             },
 
+            (0xD, _, _, _) => {
+                // Dbcn - Display the n-byte sprite at memory position I at coordinates (Vb, Vc), set flag <- collision
+                let x = self.memory[b as usize] as u16;
+                let y = self.memory[c as usize] as u16;
+                let sprite = &self.memory[self.i as usize .. self.i as usize + d as usize];
+                self.flag = display.draw_sprite(x, y, sprite) as u8;
+            },
+
             (0xE, _, 9, 0xE) => {
                 // Eb9E - Skip next instruction if key with the value of Vb is pressed
                 let key = self.registers[b as usize];
@@ -221,6 +229,11 @@ impl Chip {
                 self.i += self.registers[b as usize] as u16;
             },
 
+            (0xF, _, 2, 9) => {
+                // Fx29 - Set I <- location of sprite for digit Vb
+                self.i = 5 * self.registers[b as usize] as u16; // sprites start at position 0x00, each is 5 bytes.
+            },
+
             (0xF, _, 3, 3) => {
                 // Fb33 - Store BCD representation of Vb in memory locations I, I+1, and I+2.
                 let val = self.registers[b as usize];
@@ -266,4 +279,33 @@ impl Chip {
 const fn join3(a: u8, b: u8, c: u8) -> u16 {
     // Join three 4-bit numbers into a 12-bit one
     ((a as u16) << 8) | ((b as u16) << 4) | c as u16
+}
+
+fn initialize_memory(program: &[u8]) -> [u8; 4096] {
+    assert!(program.len() <= 3584, "Program too long");
+    let mut memory = [0; 4096];
+
+    // Initialize the 0-F sprites in the reserved memory area
+    memory[..80].copy_from_slice(&[
+        0xF0, 0x90, 0x90, 0x90, 0xF0,
+        0x20, 0x60, 0x20, 0x20, 0x70,
+        0xF0, 0x10, 0xF0, 0x80, 0xF0,
+        0xF0, 0x10, 0xF0, 0x10, 0xF0,
+        0x90, 0x90, 0xF0, 0x10, 0x10,
+        0xF0, 0x80, 0xF0, 0x10, 0xF0,
+        0xF0, 0x80, 0xF0, 0x90, 0xF0,
+        0xF0, 0x10, 0x20, 0x40, 0x40,
+        0xF0, 0x90, 0xF0, 0x90, 0xF0,
+        0xF0, 0x90, 0xF0, 0x10, 0xF0,
+        0xF0, 0x90, 0xF0, 0x90, 0x90,
+        0xE0, 0x90, 0xE0, 0x90, 0xE0,
+        0xF0, 0x80, 0x80, 0x80, 0xF0,
+        0xE0, 0x90, 0x90, 0x90, 0xE0,
+        0xF0, 0x80, 0xF0, 0x80, 0xF0,
+        0xF0, 0x80, 0xF0, 0x80, 0x80,
+    ]);
+
+    // Copy the program into memory
+    memory[512..512 + program.len()].copy_from_slice(program);
+    memory
 }

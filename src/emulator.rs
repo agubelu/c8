@@ -19,9 +19,9 @@ pub struct Emulator {
 }
 
 impl Emulator {
-    pub fn new() -> Self {
+    pub fn new(program: &[u8]) -> Self {
         Self {
-            chip: Chip::new(),
+            chip: Chip::new(program),
             display: Display::new(10),
             #[cfg(feature = "audio")]
             beeper: Beeper::new(500.0),
