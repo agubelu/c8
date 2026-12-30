@@ -2,18 +2,19 @@ use crate::display::Display;
 
 use rand::prelude::{RngExt, SmallRng};
 
+
+const FLAG_REG: usize = 0xF;
 pub struct Chip {
     rng: SmallRng,
     memory: [u8; 4096],
     registers: [u8; 16],
     keys: [bool; 16],
     stack: [u16; 16],
-    stack_ptr: u8,
     i: u16,
     pc: u16,
+    stack_ptr: u8,
     delay_timer: u8,
     sound_timer: u8,
-    flag: u8,
 }
 
 impl Chip {
@@ -29,7 +30,6 @@ impl Chip {
             pc: 0x200,
             delay_timer: 0,
             sound_timer: 0,
-            flag: 0,
         }
     }
 
@@ -121,33 +121,33 @@ impl Chip {
                 // 8bc4 - Set Vb <- Vb + Vc, flag <- carry
                 let (res, carry) = self.registers[b as usize].carrying_add(self.registers[c as usize], false);
                 self.registers[b as usize] = res;
-                self.flag = carry as u8;
+                self.registers[FLAG_REG] = carry as u8;
             },
 
             (8, _, _, 5) => {
                 // 8bc5 - Set Vb <- Vb - Vc, flag = NOT borrow
                 let (res, borrow) = self.registers[b as usize].borrowing_sub(self.registers[c as usize], false);
                 self.registers[b as usize] = res;
-                self.flag = !borrow as u8;
+                self.registers[FLAG_REG] = !borrow as u8;
             },
 
             (8, _, _, 6) => {
                 // 8bc6 - flag <- Vb[0], Vb <- Vb / 2
-                self.flag = self.registers[b as usize] & 1;
-                self.registers[b as usize] /= 2;
+                self.registers[FLAG_REG] = self.registers[c as usize] & 1;
+                self.registers[b as usize] = self.registers[c as usize] / 2;
             },
 
             (8, _, _, 7) => {
                 // 8bc7 - Set Vb <- Vc - Vb, flag = NOT borrow
                 let (res, borrow) = self.registers[c as usize].borrowing_sub(self.registers[b as usize], false);
                 self.registers[b as usize] = res;
-                self.flag = !borrow as u8;
+                self.registers[FLAG_REG] = !borrow as u8;
             },
 
             (8, _, _, 0xE) => {
                 // 8bcE - flag <- Vb[7], Vb <- Vb * 2
-                self.flag = (self.registers[b as usize] & 0x80) >> 7;
-                self.registers[b as usize] *= 2;
+                self.registers[FLAG_REG] = (self.registers[c as usize] & 0x80) >> 7;
+                self.registers[b as usize] = self.registers[c as usize] * 2;
             },
 
             (9, _, _, 0) => {
@@ -174,10 +174,10 @@ impl Chip {
 
             (0xD, _, _, _) => {
                 // Dbcn - Display the n-byte sprite at memory position I at coordinates (Vb, Vc), set flag <- collision
-                let x = self.memory[b as usize] as u16;
-                let y = self.memory[c as usize] as u16;
+                let x = self.registers[b as usize] as u16;
+                let y = self.registers[c as usize] as u16;
                 let sprite = &self.memory[self.i as usize .. self.i as usize + d as usize];
-                self.flag = display.draw_sprite(x, y, sprite) as u8;
+                self.registers[FLAG_REG] = display.draw_sprite(x, y, sprite) as u8;
             },
 
             (0xE, _, 9, 0xE) => {
@@ -256,7 +256,7 @@ impl Chip {
                 }
             }
 
-            _ => unreachable!(),
+            _ => unreachable!("Unknown opcode"),
         };
 
         true
@@ -279,6 +279,11 @@ impl Chip {
 const fn join3(a: u8, b: u8, c: u8) -> u16 {
     // Join three 4-bit numbers into a 12-bit one
     ((a as u16) << 8) | ((b as u16) << 4) | c as u16
+}
+
+#[test]
+fn test_join3() {
+    assert_eq!(join3(0x2, 0x5, 0x0), 0x250)
 }
 
 fn initialize_memory(program: &[u8]) -> [u8; 4096] {
