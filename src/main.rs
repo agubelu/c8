@@ -1,4 +1,4 @@
-#[cfg(feature = "audio")]
+#[cfg(feature = "beeper")]
 mod audio;
 mod chip;
 mod display;

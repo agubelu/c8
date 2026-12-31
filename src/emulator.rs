@@ -1,7 +1,7 @@
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-#[cfg(feature = "audio")]
+#[cfg(feature = "beeper")]
 use crate::audio::Beeper;
 use crate::chip::Chip;
 use crate::display::Display;
@@ -13,7 +13,7 @@ const FRAME_DURATION: Duration = Duration::from_nanos(16_666_667);
 pub struct Emulator {
     chip: Chip,
     display: Display,
-    #[cfg(feature = "audio")]
+    #[cfg(feature = "beeper")]
     beeper: Beeper,
     chip_hz: u64,
 }
@@ -23,7 +23,7 @@ impl Emulator {
         Self {
             chip: Chip::new(program),
             display: Display::new(12),
-            #[cfg(feature = "audio")]
+            #[cfg(feature = "beeper")]
             beeper: Beeper::new(500.0),
             chip_hz: 8000,
         }
@@ -52,7 +52,7 @@ impl Emulator {
             self.display.render();
             self.chip.decrease_timers();
 
-            #[cfg(feature = "audio")] {
+            #[cfg(feature = "beeper")] {
                 if self.chip.sound_timer() > 0 {
                     self.beeper.beep();
                 } else {
