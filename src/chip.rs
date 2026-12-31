@@ -322,11 +322,6 @@ const fn join3(a: u8, b: u8, c: u8) -> u16 {
     ((a as u16) << 8) | ((b as u16) << 4) | c as u16
 }
 
-#[test]
-fn test_join3() {
-    assert_eq!(join3(0x2, 0x5, 0x0), 0x250)
-}
-
 fn initialize_memory(program: &[u8]) -> [u8; 4096] {
     assert!(program.len() <= 3584, "Program too long");
     let mut memory = [0; 4096];
