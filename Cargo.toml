@@ -10,5 +10,6 @@ audio = ["dep:rodio"]
 [dependencies]
 itertools = "0.16.0"
 minifb = "0.29.1"
+primint = "0.1.7"
 rand = "0.10.5"
 rodio = {version = "0.23.0", optional = true}

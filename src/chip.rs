@@ -1,5 +1,6 @@
 use crate::display::Display;
 
+use primint::UnsignedPrimInt;
 use rand::prelude::{RngExt, SmallRng};
 
 
@@ -40,7 +41,7 @@ impl Chip {
      * Executes a single instruction. Returns whether the chip can continue without waiting.
      */
     pub fn step(&mut self, display: &mut Display) -> bool {
-        let (hi, lo) = (self.memory[self.pc as usize], self.memory[self.pc as usize + 1]);
+        let (hi, lo) = (self.read_memory(self.pc), self.read_memory(self.pc + 1));
         self.pc += 2;
 
         let (a, b, c, d) = ((hi & 0xF0) >> 4, hi & 0xF, (lo & 0xF0) >> 4, lo & 0xF);
@@ -54,7 +55,7 @@ impl Chip {
                 self.pc = self.stack[self.stack_ptr as usize];
             },
 
-            (0, _, _, _) => { /* Ignore */},
+            (0, _, _, _) => {/* Ignore */},
 
             (1, _, _, _) => {
                 // Jump to address
@@ -71,94 +72,94 @@ impl Chip {
 
             (3, _, _, _) => {
                 // 3bkk - Skip next instruction if Vb = kk
-                if self.registers[b as usize] == lo {
+                if self.get_register(b) == lo {
                     self.pc += 2;
                 }
             },
 
             (4, _, _, _) => {
                 // 4bkk - Skip next instruction if Vb != kk
-                if self.registers[b as usize] != lo {
+                if self.get_register(b) != lo {
                     self.pc += 2;
                 }
             },
 
             (5, _, _, 0) => {
                 // 5bc0 - Skip next instruction if Vb = Vc
-                if self.registers[b as usize] == self.registers[c as usize] {
+                if self.get_register(b) == self.get_register(c) {
                     self.pc += 2;
                 }
             },
 
             (6, _, _, _) => {
                 // 6bkk - Set Vb <- kk
-                self.registers[b as usize] = lo;
+                self.set_register(b, lo);
             },
 
             (7, _, _, _) => {
                 // 7bkk - Set Vb <- Vb + kk
-                self.registers[b as usize] += lo;
+                *self.get_register_mut(b) += lo;
             },
 
             (8, _, _, 0) => {
                 // 8bc0 - Set Vb <- Vc
-                self.registers[b as usize] = self.registers[c as usize];
+                self.set_register(b, self.get_register(c));
             },
 
             (8, _, _, 1) => {
                 // 8bc1 - Set Vb <- Vb OR Vc, reset flag
-                self.registers[b as usize] |= self.registers[c as usize];
-                self.registers[FLAG_REG] = 0;
+                *self.get_register_mut(b) |= self.get_register(c);
+                self.set_register(FLAG_REG, 0u8);
             },
 
             (8, _, _, 2) => {
                 // 8bc2 - Set Vb <- Vb AND Vc, reset flag
-                self.registers[b as usize] &= self.registers[c as usize];
-                self.registers[FLAG_REG] = 0;
+                *self.get_register_mut(b) &= self.get_register(c);
+                self.set_register(FLAG_REG, 0u8);
             },
 
             (8, _, _, 3) => {
                 // 8bc3 - Set Vb <- Vb XOR Vc, reset flag
-                self.registers[b as usize] ^= self.registers[c as usize];
-                self.registers[FLAG_REG] = 0;
+                *self.get_register_mut(b) ^= self.get_register(c);
+                self.set_register(FLAG_REG, 0u8);
             },
 
             (8, _, _, 4) => {
                 // 8bc4 - Set Vb <- Vb + Vc, flag <- carry
-                let (res, carry) = self.registers[b as usize].carrying_add(self.registers[c as usize], false);
-                self.registers[b as usize] = res;
-                self.registers[FLAG_REG] = carry as u8;
+                let (res, carry) = self.get_register(b).carrying_add(self.get_register(c), false);
+                self.set_register(b, res);
+                self.set_register(FLAG_REG, carry as u8);
             },
 
             (8, _, _, 5) => {
                 // 8bc5 - Set Vb <- Vb - Vc, flag = NOT borrow
-                let (res, borrow) = self.registers[b as usize].borrowing_sub(self.registers[c as usize], false);
-                self.registers[b as usize] = res;
-                self.registers[FLAG_REG] = !borrow as u8;
+                let (res, borrow) = self.get_register(b).borrowing_sub(self.get_register(c), false);
+                self.set_register(b, res);
+                self.set_register(FLAG_REG, !borrow as u8);
             },
 
             (8, _, _, 6) => {
-                // 8bc6 - flag <- Vb[0], Vb <- Vb / 2
-                self.registers[FLAG_REG] = self.registers[c as usize] & 1;
-                self.registers[b as usize] = self.registers[c as usize] / 2;
+                // 8bc6 - flag <- Vc[0], Vb <- Vc / 2
+                self.set_register(FLAG_REG, self.get_register(c) & 1);
+                self.set_register(b, self.get_register(c) / 2);
             },
 
             (8, _, _, 7) => {
                 // 8bc7 - Set Vb <- Vc - Vb, flag = NOT borrow
-                let (res, borrow) = self.registers[c as usize].borrowing_sub(self.registers[b as usize], false);
-                self.registers[b as usize] = res;
-                self.registers[FLAG_REG] = !borrow as u8;
+                let (res, borrow) = self.get_register(c).borrowing_sub(self.get_register(b), false);
+                self.set_register(b, res);
+                self.set_register(FLAG_REG, !borrow as u8);
             },
 
             (8, _, _, 0xE) => {
-                // 8bcE - flag <- Vb[7], Vb <- Vb * 2
-                self.registers[FLAG_REG] = (self.registers[c as usize] & 0x80) >> 7;
-                self.registers[b as usize] = self.registers[c as usize] * 2;
+                // 8bcE - flag <- Vc[7], Vb <- Vc * 2
+                self.set_register(FLAG_REG, (self.get_register(c) & 0x80) >> 7);
+                self.set_register(b, self.get_register(c) * 2);
             },
 
             (9, _, _, 0) => {
                 // 9bc0 - Skip next instruction if Vb != Vc
-                if self.registers[b as usize] != self.registers[c as usize] {
+                if self.get_register(b) != self.get_register(c) {
                     self.pc += 2;
                 }
             },
@@ -170,44 +171,45 @@ impl Chip {
 
             (0xB, _, _, _) => {
                 // Bnnn - Jump to V0 + nnn
-                self.pc = self.registers[0] as u16 + join3(b, c, d);
+                self.pc = self.get_register(0u8) as u16 + join3(b, c, d);
             },
 
             (0xC, _, _, _) => {
                 // Cbkk - Set Vb <- random byte AND kk
-                self.registers[b as usize] = lo & self.rng.random::<u8>();
+                let rnd: u8 = self.rng.random();
+                self.set_register(b, lo & rnd);
             },
 
             (0xD, _, _, _) => {
                 // Dbcn - Display the n-byte sprite at memory position I at coordinates (Vb, Vc), set flag <- collision
-                let x = self.registers[b as usize] as u16;
-                let y = self.registers[c as usize] as u16;
+                let x = self.get_register(b);
+                let y = self.get_register(c);
                 let sprite = &self.memory[self.i as usize .. self.i as usize + d as usize];
-                self.registers[FLAG_REG] = display.draw_sprite(x, y, sprite) as u8;
+                self.set_register(FLAG_REG, display.draw_sprite(x, y, sprite) as u8);
                 return false;
             },
 
             (0xE, _, 9, 0xE) => {
                 // Eb9E - Skip next instruction if key with the value of Vb is pressed
-                let key = self.registers[b as usize];
+                let key = self.get_register(b);
                 assert!(key < 16);
-                if self.keys[key as usize] {
+                if self.key_state(key) {
                     self.pc += 2;
                 }
             },
 
             (0xE, _, 0xA, 1) => {
                 // EbA1 - Skip next instruction if key with the value of Vb is not pressed
-                let key = self.registers[b as usize];
+                let key = self.get_register(b);
                 assert!(key < 16);
-                if !self.keys[key as usize] {
+                if !self.key_state(key) {
                     self.pc += 2;
                 }
             },
 
             (0xF, _, 0, 7) => {
                 // Fb07 - Set Vb <- delay timer value
-                self.registers[b as usize] = self.delay_timer;
+                self.set_register(b, self.delay_timer);
             },
 
             (0xF, _, 0, 0xA) => {
@@ -220,36 +222,36 @@ impl Chip {
                 } else {
                     // We got a new key release, unset the waiting flag and write the key to Vb
                     self.last_key_release &= 0x7F;
-                    self.registers[b as usize] = self.last_key_release & 0x0F;
+                    self.set_register(b, self.last_key_release & 0x0F);
                 }
             },
 
             (0xF, _, 1, 5) => {
                 // Fb15 - Set delay timer <- Vb
-                self.delay_timer = self.registers[b as usize];
+                self.delay_timer = self.get_register(b);
             },
 
             (0xF, _, 1, 8) => {
                 // Fb18 - Set sound timer <- Vb
-                self.sound_timer = self.registers[b as usize];
+                self.sound_timer = self.get_register(b);
             },
 
             (0xF, _, 1, 0xE) => {
                 // Fb1E - Set I = I + Vb.
-                self.i += self.registers[b as usize] as u16;
+                self.i += self.get_register(b) as u16;
             },
 
             (0xF, _, 2, 9) => {
                 // Fx29 - Set I <- location of sprite for digit Vb
-                self.i = 5 * self.registers[b as usize] as u16; // sprites start at position 0x00, each is 5 bytes.
+                self.i = 5 * self.get_register(b) as u16; // sprites start at position 0x00, each is 5 bytes.
             },
 
             (0xF, _, 3, 3) => {
                 // Fb33 - Store BCD representation of Vb in memory locations I, I+1, and I+2.
-                let val = self.registers[b as usize];
-                self.memory[self.i as usize] = val / 100;
-                self.memory[self.i as usize + 1] = (val / 10) % 10;
-                self.memory[self.i as usize + 2] = val % 10;
+                let val = self.get_register(b);
+                self.write_memory(self.i, val / 100);
+                self.write_memory(self.i + 1, (val / 10) % 10);
+                self.write_memory(self.i + 2, val % 10);
             }
 
             (0xF, _, 5, 5) => {
@@ -286,6 +288,32 @@ impl Chip {
 
     pub fn sound_timer(&self) -> u8 {
         self.sound_timer
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////////////////////
+
+    fn get_register<T: UnsignedPrimInt>(&self, ix: T) -> u8 {
+        self.registers[ix.wrapping_cast::<usize>()]
+    }
+
+    fn get_register_mut<T: UnsignedPrimInt>(&mut self, ix: T) -> &mut u8 {
+        &mut self.registers[ix.wrapping_cast::<usize>()]
+    }
+
+    fn set_register<T1: UnsignedPrimInt, T2: UnsignedPrimInt>(&mut self, ix: T1, val: T2) {
+        self.registers[ix.wrapping_cast::<usize>()] = val.wrapping_cast::<u8>();
+    }
+
+    fn read_memory<T: UnsignedPrimInt>(&self, addr: T) -> u8 {
+        self.memory[addr.wrapping_cast::<usize>()]
+    }
+
+    fn write_memory<T1: UnsignedPrimInt, T2: UnsignedPrimInt>(&mut self, addr: T1, val: T2) {
+        self.memory[addr.wrapping_cast::<usize>()] = val.wrapping_cast::<u8>();
+    }
+
+    fn key_state<T: UnsignedPrimInt>(&self, key: T) -> bool {
+        self.keys[key.wrapping_cast::<usize>()]
     }
 }
 

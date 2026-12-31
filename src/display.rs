@@ -1,5 +1,6 @@
 use itertools::Itertools;
 use minifb::{Key, Window, WindowOptions};
+use primint::UnsignedPrimInt;
 
 const CHIP8_WIDTH: u16 = 64;
 const CHIP8_HEIGHT: u16 = 32;
@@ -58,13 +59,13 @@ impl Display {
         self.state = [false; N_PIXELS];
     }
 
-    pub fn draw_sprite(&mut self, mut x: u16, mut y: u16, sprite: &[u8]) -> bool {
+    pub fn draw_sprite<T: UnsignedPrimInt>(&mut self, x: T, y: T, sprite: &[u8]) -> bool {
         // Draws the provided sprite at the specified location, returns if any pixels were removed.
         // The sprite only wraps around if it's drawn entirely outside the screen,
         // having only part of it outside bounds simply clips it.
 
-        x %= CHIP8_WIDTH;
-        y %= CHIP8_HEIGHT;
+        let x = x.wrapping_cast::<u16>() % CHIP8_WIDTH;
+        let y = y.wrapping_cast::<u16>() % CHIP8_HEIGHT;
 
         let mut removed = false;
         for (i, &line) in sprite.iter().enumerate() {
