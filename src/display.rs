@@ -2,9 +2,9 @@ use itertools::Itertools;
 use minifb::{Key, Window, WindowOptions};
 use primint::UnsignedPrimInt;
 
-const CHIP8_WIDTH: u16 = 64;
-const CHIP8_HEIGHT: u16 = 32;
-const N_PIXELS: usize = (CHIP8_HEIGHT * CHIP8_WIDTH) as usize;
+const CHIP8_WIDTH: usize = 64;
+const CHIP8_HEIGHT: usize = 32;
+const N_PIXELS: usize = CHIP8_HEIGHT * CHIP8_WIDTH;
 
 const ON_COLOR: u32 = 0x00FFFFFF;
 const OFF_COLOR: u32 = 0;
@@ -17,8 +17,8 @@ pub struct Display {
 
 impl Display {
     pub fn new(pixel_scale: usize) -> Self {
-        let window_width = CHIP8_WIDTH as usize * pixel_scale;
-        let window_height = CHIP8_HEIGHT as usize * pixel_scale;
+        let window_width = CHIP8_WIDTH * pixel_scale;
+        let window_height = CHIP8_HEIGHT * pixel_scale;
 
         let mut window = Window::new(
             "Chip-8 emulator",
@@ -36,22 +36,18 @@ impl Display {
     }
 
     pub fn render(&mut self) {
-        let (width, height) = self.window.get_size();
-        let mut buffer = vec![OFF_COLOR; width * height];
+        self.render_with_colors(ON_COLOR, OFF_COLOR);
+    }
 
-        for ix in self.state.iter().positions(|px| *px) {
-            let scaled_x = (ix % CHIP8_WIDTH as usize) * self.pixel_scale;
-            let scaled_y = (ix / CHIP8_WIDTH as usize) * self.pixel_scale;
-            let scaled_ix = scaled_x + scaled_y * width;
+    pub fn render_pause(&mut self) {
+        self.render_with_colors(
+            rgb_to_gray(ON_COLOR, 0.5),
+            rgb_to_gray(OFF_COLOR, 0.7),
+        );
+    }
 
-            for dx in 0..self.pixel_scale {
-                for dy in 0..self.pixel_scale {
-                    buffer[scaled_ix + dx + (dy * width)] = ON_COLOR;
-                }
-            }
-        }
-
-        self.window.update_with_buffer(&buffer, width, height).expect("Error updating window.")
+    pub fn refresh(&mut self) {
+        self.window.update();
     }
 
     pub fn clear(&mut self) {
@@ -64,36 +60,79 @@ impl Display {
         // The sprite only wraps around if it's drawn entirely outside the screen,
         // having only part of it outside bounds simply clips it.
 
-        let x = x.wrapping_cast::<u16>() % CHIP8_WIDTH;
-        let y = y.wrapping_cast::<u16>() % CHIP8_HEIGHT;
+        let x = x.wrapping_cast::<usize>() % CHIP8_WIDTH;
+        let y = y.wrapping_cast::<usize>() % CHIP8_HEIGHT;
 
         let mut removed = false;
         for (i, &line) in sprite.iter().enumerate() {
-            if (y + i as u16) < CHIP8_HEIGHT {
-                removed |= self.draw_sprite_line(x, y + i as u16, line);
+            if y + i < CHIP8_HEIGHT {
+                removed |= self.draw_sprite_line(x, y + i, line);
             }
         }
         removed
     }
 
-    pub fn key_status(&self, key: Key) -> bool {
+    pub fn key_is_down(&self, key: Key) -> bool {
         self.window.is_key_down(key)
+    }
+
+    pub fn key_released_since_update(&self, key: Key) -> bool {
+        self.window.is_key_released(key)
     }
 
     ////////////////////////////////////////////////////////////////////////////////////////////////
 
-    fn draw_sprite_line(&mut self, x: u16, y: u16, line: u8) -> bool {
+    fn draw_sprite_line(&mut self, x: usize, y: usize, line: u8) -> bool {
         let mut removed = false;
 
         for i in 0..8 {
             if (x + i) < CHIP8_WIDTH {
                 let mask = 1 << (7 - i);
                 let bit = (line & mask) != 0;
-                let ix = (x + i + y * CHIP8_WIDTH) as usize;
+                let ix = x + i + y * CHIP8_WIDTH;
                 removed |= self.state[ix] && bit;
                 self.state[ix] ^= bit;
             }
         }
         removed
     }
+
+    fn render_with_colors(&mut self, on_color: u32, off_color: u32) {
+        let (width, height) = self.window.get_size();
+        let mut buffer = vec![off_color; width * height];
+
+        for ix in self.state.iter().positions(|px| *px) {
+            let scaled_x = (ix % CHIP8_WIDTH) * self.pixel_scale;
+            let scaled_y = (ix / CHIP8_WIDTH) * self.pixel_scale;
+            let scaled_ix = scaled_x + scaled_y * width;
+
+            for dx in 0..self.pixel_scale {
+                for dy in 0..self.pixel_scale {
+                    buffer[scaled_ix + dx + (dy * width)] = on_color;
+                }
+            }
+        }
+
+        self.window.update_with_buffer(&buffer, width, height).expect("Error updating window.");
+    }
+
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+const fn color_to_gray(color: u32, amt: f32) -> u32 {
+    // Drifts a single color component towards gray by the desired amount (0-1)
+    let gray = 128.0;
+    let c = color as f32;
+    let res = c + amt * (gray - c);
+    res.round() as u32
+}
+
+const fn rgb_to_gray(rgb: u32, amt: f32) -> u32 {
+    // Drifts a whole RGB color towards gray
+    let r = color_to_gray((rgb & 0xFF0000) >> 16, amt);
+    let g = color_to_gray((rgb & 0xFF00) >> 8, amt);
+    let b = color_to_gray(rgb & 0xFF, amt);
+
+    (r << 16) | (g << 8) | b
 }

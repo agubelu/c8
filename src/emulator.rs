@@ -22,7 +22,7 @@ impl Emulator {
     pub fn new(program: &[u8]) -> Self {
         Self {
             chip: Chip::new(program),
-            display: Display::new(10),
+            display: Display::new(12),
             #[cfg(feature = "audio")]
             beeper: Beeper::new(500.0),
             chip_hz: 8000,
@@ -34,6 +34,7 @@ impl Emulator {
         let mut next_frame_at = Instant::now();
 
         loop {
+            self.poll_pause();
             let keys = self.poll_keys();
             self.chip.set_keys(keys);
 
@@ -90,6 +91,17 @@ impl Emulator {
             Key::E,
             Key::F,
         ];
-        keys.map(|k| self.display.key_status(k))
+        keys.map(|k| self.display.key_is_down(k))
+    }
+
+    fn poll_pause(&mut self) {
+        if self.display.key_released_since_update(Key::Escape) {
+            // Render paused screen and wait for another press
+            self.display.render_pause();
+            while !self.display.key_released_since_update(Key::Escape) {
+                sleep(FRAME_DURATION);
+                self.display.refresh();
+            }
+        }
     }
 }
