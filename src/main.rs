@@ -1,16 +1,14 @@
 #[cfg(feature = "beeper")]
 mod audio;
 mod chip;
+mod config;
 mod display;
 mod emulator;
 
-use std::env::args;
-use std::fs;
+use clap::Parser;
 
 fn main() {
-    let program_path = args().nth(1).expect("Must provide program path");
-    let program = fs::read(program_path).unwrap();
-
-    let mut emu = emulator::Emulator::new(&program);
+    let config = config::Config::parse();
+    let mut emu = emulator::Emulator::new(&config);
     emu.play();
 }

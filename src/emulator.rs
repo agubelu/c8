@@ -1,9 +1,11 @@
+use std::fs;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 #[cfg(feature = "beeper")]
 use crate::audio::Beeper;
 use crate::chip::Chip;
+use crate::config::Config;
 use crate::display::Display;
 
 use minifb::Key;
@@ -19,13 +21,15 @@ pub struct Emulator {
 }
 
 impl Emulator {
-    pub fn new(program: &[u8]) -> Self {
+    pub fn new(config: &Config) -> Self {
+        let program_bytes = fs::read(&config.rom).expect("ROM file not found or not readable.");
+
         Self {
-            chip: Chip::new(program),
-            display: Display::new(12),
+            chip: Chip::new(&program_bytes),
+            display: Display::new(config.pixel_scale, config.fg_color, config.bg_color),
             #[cfg(feature = "beeper")]
-            beeper: Beeper::new(500.0),
-            chip_hz: 8000,
+            beeper: Beeper::new(config.beeper_tone),
+            chip_hz: config.cpu_hz,
         }
     }
 

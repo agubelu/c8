@@ -1,3 +1,5 @@
+use crate::config::Color;
+
 use itertools::Itertools;
 use minifb::{Key, Window, WindowOptions};
 use primint::UnsignedPrimInt;
@@ -6,17 +8,16 @@ const CHIP8_WIDTH: usize = 64;
 const CHIP8_HEIGHT: usize = 32;
 const N_PIXELS: usize = CHIP8_HEIGHT * CHIP8_WIDTH;
 
-const ON_COLOR: u32 = 0x00FFFFFF;
-const OFF_COLOR: u32 = 0;
-
 pub struct Display {
     state: [bool; N_PIXELS],
     pixel_scale: usize,
     window: Window,
+    fg_color: Color,
+    bg_color: Color,
 }
 
 impl Display {
-    pub fn new(pixel_scale: usize) -> Self {
+    pub fn new(pixel_scale: usize, fg_color: Color, bg_color: Color) -> Self {
         let window_width = CHIP8_WIDTH * pixel_scale;
         let window_height = CHIP8_HEIGHT * pixel_scale;
 
@@ -31,18 +32,20 @@ impl Display {
         Self {
             window,
             pixel_scale,
+            fg_color,
+            bg_color,
             state: [false; N_PIXELS],
         }
     }
 
     pub fn render(&mut self) {
-        self.render_with_colors(ON_COLOR, OFF_COLOR);
+        self.render_with_colors(self.fg_color, self.bg_color);
     }
 
     pub fn render_pause(&mut self) {
         self.render_with_colors(
-            rgb_to_gray(ON_COLOR, 0.5),
-            rgb_to_gray(OFF_COLOR, 0.7),
+            color_to_gray(self.fg_color, 0.5),
+            color_to_gray(self.bg_color, 0.7),
         );
     }
 
@@ -97,9 +100,9 @@ impl Display {
         removed
     }
 
-    fn render_with_colors(&mut self, on_color: u32, off_color: u32) {
+    fn render_with_colors(&mut self, on_color: Color, off_color: Color) {
         let (width, height) = self.window.get_size();
-        let mut buffer = vec![off_color; width * height];
+        let mut buffer = vec![off_color.0; width * height];
 
         for ix in self.state.iter().positions(|px| *px) {
             let scaled_x = (ix % CHIP8_WIDTH) * self.pixel_scale;
@@ -108,7 +111,7 @@ impl Display {
 
             for dx in 0..self.pixel_scale {
                 for dy in 0..self.pixel_scale {
-                    buffer[scaled_ix + dx + (dy * width)] = on_color;
+                    buffer[scaled_ix + dx + (dy * width)] = on_color.0;
                 }
             }
         }
@@ -120,19 +123,19 @@ impl Display {
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-const fn color_to_gray(color: u32, amt: f32) -> u32 {
+const fn color_to_gray(color: Color, amt: f32) -> Color {
+    // Drifts a whole RGB color towards gray
+    let r = component_to_gray(((color.0 & 0xFF0000) >> 16) as u8, amt);
+    let g = component_to_gray(((color.0 & 0xFF00) >> 8) as u8, amt);
+    let b = component_to_gray((color.0 & 0xFF) as u8, amt);
+
+    Color((r as u32) << 16 | (g as u32) << 8 | b as u32)
+}
+
+const fn component_to_gray(color: u8, amt: f32) -> u8 {
     // Drifts a single color component towards gray by the desired amount (0-1)
     let gray = 128.0;
     let c = color as f32;
     let res = c + amt * (gray - c);
-    res.round() as u32
-}
-
-const fn rgb_to_gray(rgb: u32, amt: f32) -> u32 {
-    // Drifts a whole RGB color towards gray
-    let r = color_to_gray((rgb & 0xFF0000) >> 16, amt);
-    let g = color_to_gray((rgb & 0xFF00) >> 8, amt);
-    let b = color_to_gray(rgb & 0xFF, amt);
-
-    (r << 16) | (g << 8) | b
+    res.round() as u8
 }
