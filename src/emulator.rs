@@ -53,9 +53,6 @@ impl Emulator {
             // Accumulate "partial" chip steps for the next frame to approximate "chip_hz" as closely as possible.
             acc %= 60;
 
-            self.display.render();
-            self.chip.decrease_timers();
-
             #[cfg(feature = "beeper")] {
                 if self.chip.sound_timer() > 0 {
                     self.beeper.beep();
@@ -63,6 +60,9 @@ impl Emulator {
                     self.beeper.stop();
                 }
             }
+
+            self.display.render();
+            self.chip.decrease_timers();
 
             // Sleep until the next frame
             next_frame_at += FRAME_DURATION;
