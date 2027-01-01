@@ -1,6 +1,0 @@
-Settings:
-    - Key mappings
-    - Hz
-    - Color
-    - VBI wait
-    - Beeper
